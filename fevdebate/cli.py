@@ -161,7 +161,13 @@ def cmd_evaluate(cfg, a):
 
 def cmd_audit(cfg, a):
     rows = list(D.read_jsonl(p(cfg, "predictions", a.split, "debate.jsonl")))
-    sample = {r["id"]: r for r in D.read_jsonl(p(cfg, f"sample_{a.split}.jsonl"))}
+    # take sentence text by id from the corpus, so the sheet shows exactly the evidence
+    # stored with each prediction (BM25 ties can order differently on another machine)
+    wanted = {c for r in rows for c in (r["cited"] or [])}
+    texts = {}
+    for s in D.read_jsonl(p(cfg, "corpus.jsonl")):
+        if s["id"] in wanted:
+            texts[s["id"]] = s["text"]
     rng = random.Random(cfg["sample"]["seed"])
     picked = [r for r in rows if r["cited"]]
     rng.shuffle(picked)
@@ -172,7 +178,6 @@ def cmd_audit(cfg, a):
         w = csv.writer(f)
         w.writerow(["id", "claim", "verdict", "cited_evidence", "faithful(1/0)", "sufficient(1/0)", "notes"])
         for r in picked:
-            texts = {e["id"]: e["text"] for e in sample[r["id"]]["retrieved"]}
             ev = " || ".join(f"{c}: {texts.get(c, '')}" for c in r["cited"])
             w.writerow([r["id"], r["claim"], r["pred"], ev, "", "", ""])
     print(f"[audit] wrote {len(picked)} rows to {path}. Fill the two columns by hand, then "

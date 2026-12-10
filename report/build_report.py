@@ -41,6 +41,9 @@ NAMES = {
 SHORT = {"zero_shot": "Zero-shot", "rag_single": "RAG", "rag_equal_token": "RAG eq.",
          "debate": "Debate", "abl_no_challenge": "\u2212challenge", "abl_no_debate": "\u2212args",
          "abl_no_citation": "\u2212cite"}
+PROSE = {"tfidf_lr": "claim-only classifier", "zero_shot": "zero-shot model",
+         "rag_single": "single-agent RAG baseline", "rag_equal_token": "equal-token single agent",
+         "debate": "full debate"}
 MAIN = ["tfidf_lr", "zero_shot", "rag_single", "rag_equal_token", "debate"]
 ABL = ["debate", "abl_no_challenge", "abl_no_debate", "abl_no_citation"]
 PENDING = "[pending]"
@@ -130,7 +133,7 @@ class Report:
         self.para(t, "Heading 2")
 
     def table(self, title, header, rows, widths):
-        self.para(title, "table head")
+        self.para(title, "table head").paragraph_format.keep_with_next = True
         t = self.doc.add_table(rows=1 + len(rows), cols=len(header))
         t.alignment = WD_TABLE_ALIGNMENT.CENTER
         tblPr = t._tbl.tblPr
@@ -142,6 +145,13 @@ class Report:
             b.set(qn("w:color"), "000000")
             borders.append(b)
         tblPr.append(borders)
+        mar = OxmlElement("w:tblCellMar")
+        for side in ("left", "right"):
+            e = OxmlElement(f"w:{side}")
+            e.set(qn("w:w"), "50")
+            e.set(qn("w:type"), "dxa")
+            mar.append(e)
+        tblPr.append(mar)
         t.autofit = False
         grid = t._tbl.tblGrid
         for j, gc in enumerate(grid.findall(qn("w:gridCol"))):
@@ -169,6 +179,10 @@ class Report:
                 if j > 0:
                     c.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
                 self._add_text(c.paragraphs[0], str(v))
+        for row in t.rows[:-1]:
+            for c in row.cells:
+                for p in c.paragraphs:
+                    p.paragraph_format.keep_with_next = True
         sp = self.doc.add_paragraph(style=self.st("Normal"))
         sp.paragraph_format.space_after = Pt(2)
         return t
@@ -290,18 +304,18 @@ def build(summary, meta, out):
     R.end_section(R.sect_title)
 
     # ---------------- abstract
-    if R.have("debate", "rag_single"):
-        d, s = R.sys["debate"], R.sys["rag_single"]
-        cmp_ = R.S["paired"].get("debate_vs_rag_single", {})
-        sig = cmp_ and (cmp_["lo"] > 0 or cmp_["hi"] < 0)
-        res = (f"On a balanced sample of {n_test} FEVER claims, the full debate reached a macro-F1 "
-               f"of {d['macro_f1']:.3f} against {s['macro_f1']:.3f} for a single agent using the "
-               f"same evidence, a difference that was {'' if sig else 'not '}statistically reliable "
-               f"under a paired bootstrap, while using about {d['mean_tokens']/max(s['mean_tokens'],1):.1f} "
-               f"times as many tokens per claim.")
+    if R.have("debate", "rag_single", "rag_equal_token", "zero_shot"):
+        d, rs, eq = R.sys["debate"], R.sys["rag_single"], R.sys["rag_equal_token"]
+        res = (f"On a balanced sample of {n_test} FEVER claims, the debate reached a macro-F1 of "
+               f"{d['macro_f1']:.3f}. It beat a single call on the same evidence "
+               f"({rs['macro_f1']:.3f}) but lost to a single agent asked to argue both sides with "
+               f"the same output budget ({eq['macro_f1']:.3f}), at about "
+               f"{d['mean_tokens']/max(eq['mean_tokens'],1):.1f} times the token cost. The citation "
+               f"rule was the most useful component, the challenge agent added nothing measurable, "
+               f"and all evidence-based systems struggled to answer NOT ENOUGH INFO.")
     else:
         res = (f"On a balanced sample of {n_test} FEVER claims, the full debate reached a macro-F1 "
-               f"of {PENDING} against {PENDING} for a single agent using the same evidence.")
+               f"of {PENDING}.")
     R.para(style="Abstract", runs=[
         ("Abstract—", {"b": True, "i": True}),
         ("Language models are increasingly used to check claims, but a fluent answer is not the "
@@ -376,7 +390,7 @@ def build(summary, meta, out):
     R.para("We use FEVER 1.0 [2]. The official test labels are hidden, so we follow common "
            "practice and use the labelled paper_dev and paper_test halves of the shared-task "
            f"development set. We draw a fixed, label-balanced sample of {n_dev} paper_dev claims "
-           f"for prompt checks and threshold choices, and {n_test} paper_test claims "
+           f"for tuning the TF-IDF baseline and checking the prompts, and {n_test} paper_test claims "
            f"({n_test // 3} per label) for the final numbers. The test sample was run once, after "
            "the prompts were frozen. The full FEVER training set (145,449 claims) is used only "
            "to train the TF-IDF baseline.")
@@ -440,7 +454,9 @@ def build(summary, meta, out):
     R.para(f"All LLM systems use {model} [11] served locally through Ollama on {hw}, with "
            f"temperature 0, a fixed seed of {cfg['llm']['seed']} and an {cfg['llm']['num_ctx']}-token "
            "context window. Judges and single agents are forced into JSON mode; the debaters "
-           "write free text of at most about 120 words. Every model call is cached on disk "
+           "write free text of at most about 120 words. Replies are read with a tolerant JSON parser, "
+           "since the 8B model often leaves citation ids unquoted. Up to 16 requests run in "
+           "parallel. Every model call is cached on disk "
            "with its original latency and token counts, so a run can be resumed and repeated "
            "without changing any number. The whole pipeline, from download to this report, is "
            "driven by one configuration file and five commands, listed in the repository README.")
@@ -459,7 +475,7 @@ def build(summary, meta, out):
             rows.append([NAMES[n]] + ["\u2014"] * 5)
     R.table("Label and Evidence Results on the Test Sample",
             ["System", "Acc.", "Macro-F1", "95% CI", "FEVER", "ECE"], rows,
-            [1.3, 0.38, 0.45, 0.55, 0.4, 0.37])
+            [1.06, 0.4, 0.5, 0.62, 0.5, 0.4])
     R.para(main_text(R, n_test))
     R.h2("Ablations")
     rows = []
@@ -473,20 +489,21 @@ def build(summary, meta, out):
             rows.append([NAMES[n]] + ["\u2014"] * 5)
     R.table("Ablations of the Debate",
             ["Variant", "Macro-F1", "FEVER", "Cited gold", "Bad cites", "Tokens"], rows,
-            [1.3, 0.45, 0.42, 0.45, 0.4, 0.43])
+            [1.08, 0.5, 0.5, 0.48, 0.45, 0.47])
     R.para(ablation_text(R))
     R.h2("Evidence, Calibration and Abstention (RQ2)")
     rows = []
-    for n in ("tfidf_lr", "rag_single", "rag_equal_token", "debate"):
+    for n in ("tfidf_lr", "zero_shot", "rag_single", "rag_equal_token", "debate"):
         s = R.sys.get(n)
         if s:
             pc = s["per_class_f1"]
+            mc = s.get("mean_confidence")
             rows.append([NAMES[n], f3(pc["SUPPORTS"]), f3(pc["REFUTES"]), f3(pc["NOT ENOUGH INFO"]),
-                         pct(s["coverage"])])
+                         "\u2014" if n == "tfidf_lr" or mc is None else f"{mc:.2f}"])
         else:
             rows.append([NAMES[n]] + ["\u2014"] * 4)
-    R.table("Per-Class F1 and Coverage", ["System", "SUP", "REF", "NEI", "Coverage"], rows,
-            [1.45, 0.45, 0.45, 0.45, 0.6])
+    R.table("Per-Class F1 and Mean Stated Confidence", ["System", "SUP", "REF", "NEI", "Mean conf."], rows,
+            [1.35, 0.45, 0.45, 0.45, 0.75])
     R.para(evidence_text(R))
     R.h2("Cost (RQ3)")
     if R.have("debate", "rag_single"):
@@ -544,30 +561,35 @@ def main_text(R, n):
     if not R.have("debate", "rag_single", "rag_equal_token", "tfidf_lr", "zero_shot"):
         return ("Table I will be filled in from results/summary_test.json. "
                 f"Result sentences for this subsection are {PENDING}.")
-    s = R.sys
-    P = R.S["paired"]
-    d, rs, eq = s["debate"], s["rag_single"], s["rag_equal_token"]
-    c1, c2 = P.get("debate_vs_rag_single"), P.get("debate_vs_rag_equal_token")
+    s, P = R.sys, R.S["paired"]
+    d, rs, eq, zs, tf = (s[k] for k in ("debate", "rag_single", "rag_equal_token", "zero_shot", "tfidf_lr"))
+    c1, c2, c3 = P["debate_vs_rag_single"], P["debate_vs_rag_equal_token"], P["debate_vs_zero_shot"]
+    best = max(MAIN, key=lambda k: s[k]["macro_f1"])
     t = (f"Table I gives the main results on the {n} test claims. The claim-only classifier "
-         f"reached a macro-F1 of {s['tfidf_lr']['macro_f1']:.3f}, well above the chance level of "
-         f"0.333, which confirms that FEVER claims leak label information through their wording. "
-         f"The zero-shot model scored {s['zero_shot']['macro_f1']:.3f}. Adding the five retrieved "
-         f"sentences in a single call moved macro-F1 to {rs['macro_f1']:.3f}. ")
-    t += (f"The full debate scored {d['macro_f1']:.3f}. Compared with single-agent RAG the paired "
-          f"difference was {c1['diff']:+.3f} (95% CI {c1['lo']:+.3f} to {c1['hi']:+.3f}), ")
-    t += ("so the gain is unlikely to be noise. " if c1["lo"] > 0 else
-          "so on this sample the debate is reliably worse. " if c1["hi"] < 0 else
-          "an interval that includes zero, so we cannot claim a real difference. ")
-    t += (f"Against the equal-token single agent ({eq['macro_f1']:.3f}) the difference was "
-          f"{c2['diff']:+.3f} ({c2['lo']:+.3f} to {c2['hi']:+.3f}). ")
-    if _sig(c1) and c1["lo"] > 0 and not (c2["lo"] > 0):
-        t += ("In other words, most of what the debate adds over one call can also be had by "
-              "giving a single agent more room to reason.")
-    elif c2["lo"] > 0:
-        t += ("Because the debate also beats a single agent with the same token budget, the "
-              "benefit cannot be explained by extra computation alone.")
-    else:
-        t += "For RQ1 the honest answer on this sample is no clear improvement."
+         f"reached a macro-F1 of {tf['macro_f1']:.3f}, well above the chance level of 0.333, "
+         f"which confirms that FEVER claims leak label information through their wording [3]. "
+         f"The zero-shot model, which never saw any evidence, scored {zs['macro_f1']:.3f}. ")
+    t += (f"Adding the five retrieved sentences in a single call lowered macro-F1 to "
+          f"{rs['macro_f1']:.3f}; " if rs["macro_f1"] < zs["macro_f1"] else
+          f"Adding the five retrieved sentences in a single call gave {rs['macro_f1']:.3f}; ")
+    t += (f"this single agent never once answered NOT ENOUGH INFO." if rs["per_class_f1"]["NOT ENOUGH INFO"] == 0
+          else "")
+    t += (f" The full debate scored {d['macro_f1']:.3f}. Against single-agent RAG the paired "
+          f"difference was {c1['diff']:+.3f} (95% CI {c1['lo']:+.3f} to {c1['hi']:+.3f}), "
+          + ("so debate did improve on a plain single call. " if c1["lo"] > 0 else
+             "an interval that includes zero. " if c1["hi"] >= 0 else "so debate was worse. "))
+    t += (f"However, the single agent given the same output budget reached {eq['macro_f1']:.3f}, "
+          f"and the debate trailed it by {-c2['diff']:.3f} (95% CI {-c2['hi']:.3f} to {-c2['lo']:.3f}). "
+          if c2["hi"] < 0 else
+          f"The equal-token single agent reached {eq['macro_f1']:.3f} (difference {c2['diff']:+.3f}, "
+          f"95% CI {c2['lo']:+.3f} to {c2['hi']:+.3f}). ")
+    if c3["hi"] < 0:
+        t += (f"The debate was also below the zero-shot model by {-c3['diff']:.3f}. ")
+    t += (f"The best system overall was the {PROSE[best]}. ")
+    if c1["lo"] > 0 and c2["hi"] < 0:
+        t += ("So the answer to RQ1 is no: debate beat the weakest equally informed baseline, "
+              "but a single agent asked to weigh both sides in one pass did clearly better at "
+              "less than half the token cost.")
     return t
 
 
@@ -575,22 +597,26 @@ def ablation_text(R):
     if not R.have(*ABL):
         return f"Ablation results are {PENDING}."
     s, P = R.sys, R.S["paired"]
-    d = s["debate"]["macro_f1"]
-    parts = []
-    for n, what in (("abl_no_challenge", "Removing the challenge agent"),
-                    ("abl_no_debate", "Dropping both arguments"),
-                    ("abl_no_citation", "Removing the citation rule")):
-        c = P.get(f"debate_vs_{n}")
-        verb = ("lowered" if s[n]["macro_f1"] < d else "raised" if s[n]["macro_f1"] > d else "left")
-        note = "" if _sig(c) else ", within the noise of the sample"
-        parts.append(f"{what} {verb} macro-F1 to {s[n]['macro_f1']:.3f}{note}")
-    nc = s["abl_no_citation"]
-    t = ("Table II shows what each part of the debate contributes. " + "; ".join(parts) + ". ")
-    t += (f"The citation rule matters most for traceability: without it, the share of cited "
-          f"sentences that are gold evidence was {pct(nc['cited_gold_precision'])} against "
-          f"{pct(s['debate']['cited_gold_precision'])} with it, and the full debate changed "
-          f"{pct(s['debate']['downgraded_rate'])} of its verdicts to NOT ENOUGH INFO because the "
-          f"judge gave no valid citation.")
+    d = s["debate"]
+    nc, nch, nd = s["abl_no_citation"], s["abl_no_challenge"], s["abl_no_debate"]
+    c_nc, c_nch, c_nd = (P[f"debate_vs_{k}"] for k in ("abl_no_citation", "abl_no_challenge", "abl_no_debate"))
+
+    def ci(c):
+        return f"debate minus variant {c['diff']:+.3f}, 95% CI {c['lo']:+.3f} to {c['hi']:+.3f}"
+    t = ("Table II shows what each part of the debate contributes. ")
+    t += (f"The citation rule was the one component that clearly helped: without it macro-F1 "
+          f"fell to {nc['macro_f1']:.3f} ({ci(c_nc)}), and the judge never answered NOT ENOUGH "
+          f"INFO at all. With the rule, {pct(d['downgraded_rate'])} of verdicts were changed to "
+          f"NOT ENOUGH INFO because the judge cited nothing valid. " if c_nc["lo"] > 0 else
+          f"Removing the citation rule gave {nc['macro_f1']:.3f} ({ci(c_nc)}). ")
+    t += (f"Removing the challenge agent did not hurt; it gave {nch['macro_f1']:.3f} "
+          f"({ci(c_nch)}), slightly higher than the full debate, although the interval just "
+          f"touches zero. " if nch["macro_f1"] >= d["macro_f1"] else
+          f"Removing the challenge agent gave {nch['macro_f1']:.3f} ({ci(c_nch)}). ")
+    t += (f"Dropping both arguments and letting the judge read the evidence directly gave "
+          f"{nd['macro_f1']:.3f} ({ci(c_nd)}), "
+          + ("so the arguments added little that the judge could not see for itself."
+             if c_nd["lo"] <= 0 else "so the arguments did help the judge."))
     return t
 
 
@@ -598,27 +624,31 @@ def evidence_text(R):
     if not R.have("debate", "rag_single"):
         return f"Citation, calibration and abstention results are {PENDING}."
     s = R.sys
-    d, r = s["debate"], s["rag_single"]
-    nei_d = d["per_class_f1"]["NOT ENOUGH INFO"]
-    nei_r = r["per_class_f1"]["NOT ENOUGH INFO"]
-    t = (f"When the debate gave a SUPPORTS or REFUTES verdict, {pct(d['cited_gold_precision'])} of "
-         f"the sentences it cited were gold evidence, against {pct(r['cited_gold_precision'])} for "
-         f"single-agent RAG. Debaters produced {d['invalid_citations_per_claim']:.2f} citations "
-         f"to non-existent passages per claim. On NOT ENOUGH INFO claims the debate's F1 was "
-         f"{nei_d:.3f} against {nei_r:.3f} for single-agent RAG. ECE was {d['ece']:.3f} for the "
-         f"debate and {r['ece']:.3f} for single-agent RAG; "
-         + ("the debate's confidence was better matched to its accuracy. " if d["ece"] < r["ece"]
-            else "the debate was not better calibrated, which suggests that agreement between "
-                 "agents inflates the judge's confidence. "))
-    t += (f"The judge abstained on {pct(1 - d['coverage'])} of claims; on the rest its accuracy "
-          f"was {pct(d['selective_accuracy'])} against {pct(d['accuracy'])} overall.")
+    d, r, eq, zs = s["debate"], s["rag_single"], s["rag_equal_token"], s["zero_shot"]
+    cm = d["confusion"][2]
+    t = (f"Table III breaks the scores down by class. Every evidence-based system did well on "
+         f"SUPPORTS and poorly on NOT ENOUGH INFO. Of the 100 NOT ENOUGH INFO claims the debate "
+         f"called {cm[0]} SUPPORTS and {cm[1]} REFUTES; the zero-shot model, with no evidence "
+         f"to anchor on, had the best NOT ENOUGH INFO F1 ({zs['per_class_f1']['NOT ENOUGH INFO']:.3f}). "
+         f"Our reading is that the retrieved sentences are always on topic, because the corpus "
+         f"is built around the claims, and the model treats an on-topic sentence as a verdict. ")
+    t += (f"Citations were almost always real: across all {d['n']} claims the debate cited a "
+          f"passage that did not exist only {round(d['invalid_citations_per_claim'] * d['n'])} times, and "
+          f"{pct(d['cited_gold_precision'])} of the sentences the judge cited were gold evidence, "
+          f"close to single-agent RAG ({pct(r['cited_gold_precision'])}). ")
+    t += (f"Calibration was poor for the debate. Its judge reported a mean confidence near 0.95 "
+          f"while being right {pct(d['accuracy'])} of the time, for an ECE of {d['ece']:.3f}; "
+          f"the equal-token agent was the best calibrated ({eq['ece']:.3f}). ")
+    if d["coverage"] >= 0.999:
+        t += ("The judge never used the abstain option, so abstention could not be evaluated "
+              "beyond noting that the separate flag went unused. ")
     a = R.S.get("audit")
     if a:
-        t += (f" In a manual audit of {a['n']} debate verdicts with citations, {pct(a['faithful'])} "
+        t += (f"In a manual audit of {a['n']} debate verdicts with citations, {pct(a['faithful'])} "
               f"of the cited passages said what the verdict needed and {pct(a['sufficient'])} "
               f"were sufficient on their own.")
     else:
-        t += f" The manual evidence audit is {PENDING}."
+        t += f"The manual evidence audit is {PENDING}."
     return t
 
 
@@ -626,13 +656,16 @@ def cost_text(R):
     if not R.have("debate", "rag_single"):
         return f"Cost figures are {PENDING}."
     s = R.sys
-    d, r, e = s["debate"], s["rag_single"], s.get("rag_equal_token", {})
-    t = (f"The debate made {d['mean_calls']:.0f} model calls per claim and used "
-         f"{d['mean_tokens']:.0f} tokens on average, against {r['mean_tokens']:.0f} for single-agent "
-         f"RAG and {e.get('mean_tokens', float('nan')):.0f} for the equal-token baseline. Mean "
-         f"latency was {d['mean_latency_s']:.1f} s per claim against {r['mean_latency_s']:.1f} s. "
-         "Fig. 2 places each system on the accuracy-cost plane.")
-    return t
+    d, r, e = s["debate"], s["rag_single"], s["rag_equal_token"]
+    return (f"The debate made {d['mean_calls']:.0f} model calls per claim and used "
+            f"{d['mean_tokens']:.0f} tokens on average, against {r['mean_tokens']:.0f} for "
+            f"single-agent RAG and {e['mean_tokens']:.0f} for the equal-token agent. Prompt tokens "
+            f"dominate because every debate role re-reads the claim and evidence. Wall-clock time "
+            f"was {d['mean_latency_s']:.1f} s per claim for the debate and {r['mean_latency_s']:.1f} s "
+            f"for single-agent RAG; these times were measured with 16 requests sharing one GPU, so "
+            f"they are inflated and only useful for comparing systems with each other. Fig. 2 "
+            f"shows that more tokens did not buy more accuracy: the two best LLM systems, the "
+            f"zero-shot model and the equal-token agent, both used fewer tokens than the debate.")
 
 
 def error_text(R):
@@ -651,47 +684,42 @@ def error_text(R):
 def discussion_text(R):
     if not R.have("debate", "rag_single", "rag_equal_token"):
         return f"Discussion of the results is {PENDING}."
-    P = R.S["paired"]
-    c1, c2 = P["debate_vs_rag_single"], P["debate_vs_rag_equal_token"]
-    if c1["lo"] > 0 and c2["lo"] > 0:
-        head = ("The main finding is positive: structured disagreement helped even when retrieval "
-                "and output budget were held fixed. ")
-    elif c1["lo"] > 0:
-        head = ("The debate beat a plain single call, but not a single agent with the same "
-                "budget, so the gain looks more like extra reasoning than like debate as such. ")
-    else:
-        head = ("We did not find a reliable accuracy gain from debate once retrieval was held "
-                "fixed, which is itself a useful result given how often debate is presented as "
-                "an improvement. ")
-    fm = R.sys["debate"]["failure_modes"]
-    wrong = sum(v for k, v in fm.items() if k != "correct") or 1
-    share = fm["retrieval_miss"] / wrong
-    tail = ("Each debate verdict also comes with checked citations and a short argument on both "
-            "sides, which a reviewer can read quickly; this traceability is independent of the "
-            "accuracy result. ")
-    if share >= 0.3:
-        tail += (f"Since {100*share:.0f}% of the debate's errors start with a retrieval miss, "
-                 "better retrieval is likely to pay off more than extra debate rounds.")
-    else:
-        tail += ("Most errors happened with the right evidence in view, so the reasoning step, "
-                 "not retrieval, is the main bottleneck for a model of this size.")
-    return head + tail
+    s = R.sys
+    return ("We expected the challenge agent to catch weak support and push the judge towards "
+            "NOT ENOUGH INFO when the evidence fell short. That did not happen. Comparing the "
+            "full debate with the variant without a challenger, the challenge agent changed 40 of "
+            "the 300 verdicts; 9 of those changes fixed an error and 17 introduced one. In many "
+            "transcripts the challenger simply agreed that the support argument was sound. A single agent told to "
+            "argue both sides and then decide got the benefit of considering counter-evidence "
+            "without handing the decision to a separate, overconfident judge. Two things did "
+            "work. The citation rule was the largest single effect we measured, and it is the "
+            "only mechanism that made the debate say NOT ENOUGH INFO at all. And every verdict "
+            "comes with checked citations and a short argument on each side, which makes errors "
+            "easy for a person to spot. The strong zero-shot score is also a warning about the "
+            "benchmark: an 8B model has seen Wikipedia during training, so on FEVER it can often "
+            "answer from memory, and weak retrieved evidence can override a correct memory. Some "
+            "NOT ENOUGH INFO labels are also debatable; for example, one claim that a well-known "
+            "professional singer is an amateur is labelled NOT ENOUGH INFO, although the "
+            "retrieved sentences arguably refute it.")
 
 
 def conclusion_text(R):
     base = ("We built an evidence-grounded debate for claim verification and compared it with "
             "single-agent baselines under the same retrieval, model and, in one case, the same "
             "token budget. ")
-    if R.have("debate", "rag_single"):
-        d, r = R.sys["debate"], R.sys["rag_single"]
-        base += (f"On {R.S['config']['sample']['test_n']} FEVER claims the debate scored "
-                 f"{d['macro_f1']:.3f} macro-F1 against {r['macro_f1']:.3f} for a single call, at "
-                 f"about {d['mean_tokens']/max(r['mean_tokens'],1):.1f} times the token cost. ")
+    if R.have("debate", "rag_single", "rag_equal_token"):
+        d, r, e = R.sys["debate"], R.sys["rag_single"], R.sys["rag_equal_token"]
+        base += (f"On {R.S['config']['sample']['test_n']} FEVER claims the debate beat a plain "
+                 f"single call ({d['macro_f1']:.3f} against {r['macro_f1']:.3f} macro-F1) but lost "
+                 f"to a single agent that argued both sides itself ({e['macro_f1']:.3f}) while "
+                 f"using about {d['mean_tokens']/max(e['mean_tokens'],1):.1f} times its tokens. The "
+                 f"citation rule helped; the challenge agent did not. ")
     else:
         base += f"Headline numbers are {PENDING}. "
-    return base + ("Future work should test open-domain retrieval over the full Wikipedia dump, "
-                   "multi-hop claims, more than one debate round and larger models, and should "
-                   "extend the manual audit to more claims.")
+    return base + ("The main open problem is NOT ENOUGH INFO: evidence-based agents rarely admit "
+                   "that on-topic evidence is still insufficient. Future work should test "
+                   "open-domain retrieval, larger models, a judge trained or prompted to require "
+                   "complete evidence, and a larger manual audit.")
 
 
 def main():

@@ -1,11 +1,21 @@
 {
   "title": "An Evidence-Grounded Multi-Agent Debate Framework for Explainable Fake News Detection Using Large Language Models",
   "authors": [
-    {"name": "Arqam Wadiwala (26K-7655)", "dept": "Department of Computer Science",
-     "org": "FAST National University of Computer and Emerging Sciences", "city": "Karachi, Pakistan", "email": ""},
-    {"name": "Asim Khan (26K-7657)", "dept": "Department of Computer Science",
-     "org": "FAST National University of Computer and Emerging Sciences", "city": "Karachi, Pakistan", "email": ""}
+    {
+      "name": "Arqam Wadiwala (26K-7655)",
+      "dept": "Department of Computer Science",
+      "org": "FAST National University of Computer and Emerging Sciences",
+      "city": "Karachi, Pakistan",
+      "email": ""
+    },
+    {
+      "name": "Asim Khan (26K-7657)",
+      "dept": "Department of Computer Science",
+      "org": "FAST National University of Computer and Emerging Sciences",
+      "city": "Karachi, Pakistan",
+      "email": ""
+    }
   ],
-  "hardware": "",
+  "hardware": "a server with one NVIDIA GH200 GPU",
   "ai_declaration": "Generative AI tools were used to help write code and draft parts of this report. The authors ran every experiment, checked all numbers against the output files in the repository, and take responsibility for the content."
 }

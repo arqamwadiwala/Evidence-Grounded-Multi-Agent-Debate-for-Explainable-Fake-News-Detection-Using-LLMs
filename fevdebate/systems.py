@@ -23,18 +23,51 @@ def norm_label(x):
 
 
 def parse_json(text):
-    """Pull the last JSON object out of a model reply; tolerant of chatter around it."""
+    """Pull the last JSON object out of a model reply; tolerant of chatter around it.
+
+    Small models often write evidence lists as [E1, E2] without quotes, which is not
+    valid JSON, so bare E ids are quoted before parsing.
+    """
     text = text.strip()
-    try:
-        return json.loads(text)
-    except Exception:
-        pass
-    for m in reversed(list(re.finditer(r"\{[^{}]*\}", text, re.S))):
+    for candidate in (text, _quote_ids(text)):
         try:
-            return json.loads(m.group(0))
+            return json.loads(candidate)
         except Exception:
-            continue
-    return {}
+            pass
+    for m in reversed(list(re.finditer(r"\{[^{}]*\}", text, re.S))):
+        for candidate in (m.group(0), _quote_ids(m.group(0))):
+            try:
+                return json.loads(candidate)
+            except Exception:
+                continue
+    return _regex_fields(text)
+
+
+def _quote_ids(text):
+    """Quote bare E ids inside [...] lists only (not inside rationale strings)."""
+    def fix(m):
+        return re.sub(r'(?<!["\w])(E\d+)(?!["\w])', r'"\1"', m.group(0))
+    return re.sub(r"\[[^\[\]\"]*\]", fix, text)
+
+
+def _regex_fields(text):
+    """Last resort for replies whose JSON is broken (e.g. an unquoted rationale)."""
+    out = {}
+    m = list(re.finditer(r'"verdict"\s*:\s*"([A-Za-z _]+)"', text))
+    if not m:
+        return out
+    tail = text[m[-1].start():]
+    out["verdict"] = m[-1].group(1)
+    c = re.search(r'"confidence"\s*:\s*([0-9.]+)', tail)
+    if c:
+        out["confidence"] = c.group(1)
+    e = re.search(r'"evidence"\s*:\s*\[([^\]]*)\]', tail)
+    if e:
+        out["evidence"] = re.findall(r"E\d+", e.group(1))
+    a = re.search(r'"abstain"\s*:\s*(true|false)', tail)
+    if a:
+        out["abstain"] = a.group(1) == "true"
+    return out
 
 
 def _conf(x, default=0.5):

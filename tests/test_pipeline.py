@@ -86,3 +86,9 @@ def test_citation_parsing():
     assert cited_ids(["E1", "E2", "E9"], ev) == (["A::0", "B::1"], 1)
     assert cited_ids("see [E2] and [E2]", ev) == (["B::1"], 0)
     assert parse_json('blah {"verdict": "REFUTES"} done')["verdict"] == "REFUTES"
+    j = parse_json('text\n{"verdict": "SUPPORTS", "evidence": [E1, E2], "abstain": false}')
+    assert j["verdict"] == "SUPPORTS" and j["evidence"] == ["E1", "E2"]
+    j = parse_json('{"verdict": "REFUTES", "evidence": [E3], "rationale": "as E3 says"}')
+    assert j["evidence"] == ["E3"] and j["rationale"] == "as E3 says"
+    j = parse_json('{"verdict": "SUPPORTS", "confidence": 0.9, "evidence": [E1], "rationale": oops')
+    assert j["verdict"] == "SUPPORTS" and j["evidence"] == ["E1"] and j["confidence"] == "0.9"

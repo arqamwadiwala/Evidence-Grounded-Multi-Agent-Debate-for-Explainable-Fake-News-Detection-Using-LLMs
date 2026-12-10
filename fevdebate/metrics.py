@@ -76,6 +76,7 @@ def summarize(rows):
         "confusion": cm.tolist(),
         "fever_score": float(np.mean([fever_score_row(r, r.get("retrieved_ids", [])) for r in rows])),
         "ece": ece(conf, correct),
+        "mean_confidence": float(np.mean(conf)),
         "mean_calls": float(np.mean([r["calls"] for r in rows])),
         "mean_tokens": float(np.mean([r["prompt_tokens"] + r["completion_tokens"] for r in rows])),
         "mean_completion_tokens": float(np.mean([r["completion_tokens"] for r in rows])),

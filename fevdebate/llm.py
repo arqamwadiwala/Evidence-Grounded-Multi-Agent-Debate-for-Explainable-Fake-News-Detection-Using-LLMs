@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import threading
 import time
 
 import requests
@@ -22,8 +23,9 @@ class LLM:
                                      else "https://api.openai.com/v1")
         self.temperature, self.seed, self.num_ctx, self.timeout = temperature, seed, num_ctx, timeout
         os.makedirs(os.path.dirname(cache_path) or ".", exist_ok=True)
-        self.db = sqlite3.connect(cache_path)
+        self.db = sqlite3.connect(cache_path, check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS c (k TEXT PRIMARY KEY, v TEXT)")
+        self.lock = threading.Lock()
 
     def _key(self, messages, max_tokens, json_mode):
         blob = json.dumps([self.backend, self.model, self.temperature, self.seed,
@@ -33,7 +35,8 @@ class LLM:
     def chat(self, messages, max_tokens=400, json_mode=False):
         """Returns {"text", "prompt_tokens", "completion_tokens", "latency", "cached"}."""
         key = self._key(messages, max_tokens, json_mode)
-        row = self.db.execute("SELECT v FROM c WHERE k=?", (key,)).fetchone()
+        with self.lock:
+            row = self.db.execute("SELECT v FROM c WHERE k=?", (key,)).fetchone()
         if row:
             out = json.loads(row[0])
             out["cached"] = True
@@ -66,8 +69,9 @@ class LLM:
                    "prompt_tokens": u.get("prompt_tokens", 0),
                    "completion_tokens": u.get("completion_tokens", 0)}
         out["latency"] = time.time() - t0
-        self.db.execute("INSERT OR REPLACE INTO c VALUES (?,?)", (key, json.dumps(out)))
-        self.db.commit()
+        with self.lock:
+            self.db.execute("INSERT OR REPLACE INTO c VALUES (?,?)", (key, json.dumps(out)))
+            self.db.commit()
         out["cached"] = False
         return out
 

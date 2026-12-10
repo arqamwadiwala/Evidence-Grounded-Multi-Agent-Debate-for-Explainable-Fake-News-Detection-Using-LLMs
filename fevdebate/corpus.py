@@ -57,11 +57,14 @@ def build_corpus(wiki_zip, split_paths, out_path, distractor_rate_per_million=40
     print(f"[corpus] {len(wanted)} evidence pages required")
     n_pages = n_sent = 0
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
-    with zipfile.ZipFile(wiki_zip) as z, open(out_path, "w", encoding="utf-8") as out:
-        names = sorted(n for n in z.namelist() if n.endswith(".jsonl"))
+    tmp_path = out_path + ".part"
+    with zipfile.ZipFile(wiki_zip) as z, open(tmp_path, "w", encoding="utf-8") as out:
+        # the official zip also ships macOS metadata files (__MACOSX/._wiki-001.jsonl)
+        names = sorted(n for n in z.namelist() if n.endswith(".jsonl")
+                       and "__MACOSX" not in n and not os.path.basename(n).startswith("._"))
         for name in names:
             with z.open(name) as fh:
-                for raw in io.TextIOWrapper(fh, encoding="utf-8"):
+                for raw in io.TextIOWrapper(fh, encoding="utf-8", errors="replace"):
                     # cheap prefilter on the id before parsing the whole line
                     m = re.match(r'\{"id": "((?:[^"\\]|\\.)*)"', raw)
                     if not m:
@@ -79,6 +82,9 @@ def build_corpus(wiki_zip, split_paths, out_path, distractor_rate_per_million=40
                                               "text": s}, ensure_ascii=False) + "\n")
                         n_sent += 1
             print(f"  {name}: {n_pages} pages / {n_sent} sentences so far", flush=True)
+    os.replace(tmp_path, out_path)
+    with open(out_path + ".ok", "w") as f:
+        f.write(f"{n_pages} {n_sent}\n")
     print(f"[corpus] done: {n_pages} pages, {n_sent} sentences -> {out_path}")
 
 

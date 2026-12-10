@@ -14,6 +14,7 @@ import json
 import os
 import random
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from . import data as D
 from .corpus import build_corpus, load_corpus
@@ -96,17 +97,24 @@ def cmd_run(cfg, a):
         D.write_jsonl(os.path.join(out_dir, "tfidf_lr.jsonl"), preds)
 
     llm = make_llm(cfg)
+    workers = max(1, int(cfg.get("workers", 1)))
     for sys_ in build_systems(names, llm, cfg):
         path = os.path.join(out_dir, f"{sys_.name}.jsonl")
-        preds, t0 = [], time.time()
-        for i, r in enumerate(rows):
+        t0 = time.time()
+
+        def one(r, sys_=sys_):
             ev = [] if sys_.name == "zero_shot" else r["retrieved"]
             o = sys_.predict(r, ev)
             if sys_.name == "zero_shot":
                 o["cited"] = None
-            preds.append(_row(r, o))
-            if (i + 1) % 10 == 0 or i + 1 == len(rows):
-                print(f"\r[{sys_.name}] {i+1}/{len(rows)}  {time.time()-t0:.0f}s", end="", flush=True)
+            return _row(r, o)
+
+        preds = []
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            for i, row in enumerate(pool.map(one, rows)):  # map keeps the claim order
+                preds.append(row)
+                if (i + 1) % 10 == 0 or i + 1 == len(rows):
+                    print(f"\r[{sys_.name}] {i+1}/{len(rows)}  {time.time()-t0:.0f}s", end="", flush=True)
         print()
         D.write_jsonl(path, preds)
 

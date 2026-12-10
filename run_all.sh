@@ -13,5 +13,4 @@ python3 -m fevdebate.cli download
 python3 -m fevdebate.cli run --split dev --limit 15
 python3 -m fevdebate.cli run --split test
 python3 -m fevdebate.cli evaluate
-python3 report/build_report.py
 echo "=== done $(date) ===" | tee DONE

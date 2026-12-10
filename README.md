@@ -54,15 +54,11 @@ python -m fevdebate.cli run --split dev --limit 15     # quick sanity check of p
 python -m fevdebate.cli run --split test               # all 8 systems on the 300-claim test sample
 python -m fevdebate.cli evaluate        # -> results/summary_test.json + printed table
 python -m fevdebate.cli audit           # -> results/audit_sheet.csv (fill by hand, then evaluate again)
-python report/build_report.py           # -> report/Project_Report.docx (IEEE conference format)
 ```
 
 Run time depends on your GPU. With an 8B model the test run is about 4,800 model calls.
 All calls are cached in `work/cache/llm.sqlite`, so you can stop at any point and rerun the
 same command to continue. For a quicker first pass use `--systems rag_single,debate`.
-
-Put your machine (e.g. "a laptop with an RTX 3060 6 GB GPU") in `report/meta.json → hardware`
-before building the report.
 
 ## Demo
 
@@ -91,7 +87,7 @@ LLM. The fixture is invented test data and is not used for any reported number.
 ```
 fevdebate/   data.py corpus.py retrieval.py llm.py prompts.py systems.py metrics.py cli.py
 configs/     default.json
-report/      build_report.py, meta.json, IEEE template, figures, Project_Report.docx
+report/      Project_Report.docx / .pdf (IEEE conference format), figures
 results/     summary_test.json, audit_sheet.csv (created by the runs)
 tests/       end-to-end smoke test
 app.py       Streamlit demo

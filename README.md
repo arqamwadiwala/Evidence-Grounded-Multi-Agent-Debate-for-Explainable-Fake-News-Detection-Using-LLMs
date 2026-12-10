@@ -60,6 +60,19 @@ Run time depends on your GPU. With an 8B model the test run is about 4,800 model
 All calls are cached in `work/cache/llm.sqlite`, so you can stop at any point and rerun the
 same command to continue. For a quicker first pass use `--systems rag_single,debate`.
 
+## Check the reported numbers without rerunning
+
+The predictions behind the report are in `results/predictions/test/`. To recompute every metric
+from them (no model or GPU needed, only the FEVER files for the index stats are optional):
+
+```bash
+mkdir -p work/predictions && cp -r results/predictions/test work/predictions/
+python -m fevdebate.cli evaluate        # rewrites results/summary_test.json, same numbers
+```
+
+The reported run used `llama3.1:8b` through Ollama on one NVIDIA GH200 GPU with 16 parallel
+requests (`workers` in the config). On a laptop GPU set `workers` to 2-4.
+
 ## Demo
 
 ```bash

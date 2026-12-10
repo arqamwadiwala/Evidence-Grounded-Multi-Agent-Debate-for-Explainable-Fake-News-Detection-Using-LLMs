@@ -16,7 +16,7 @@
   "llm": {
     "backend": "ollama",
     "model": "llama3.1:8b",
-    "base_url": "http://localhost:11435",
+    "base_url": "http://localhost:11434",
     "temperature": 0.0,
     "seed": 42,
     "num_ctx": 4096

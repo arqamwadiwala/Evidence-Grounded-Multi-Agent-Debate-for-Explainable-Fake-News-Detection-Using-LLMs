@@ -1,0 +1,18 @@
+{
+  "data_dir": "data",
+  "work_dir": "work",
+  "corpus": {"distractor_rate_per_million": 4000},
+  "retrieval": {"n_pages": 5, "k": 5},
+  "sample": {"seed": 13, "dev_n": 60, "test_n": 300},
+  "llm": {
+    "backend": "ollama",
+    "model": "llama3.1:8b",
+    "base_url": "http://localhost:11434",
+    "temperature": 0.0,
+    "seed": 42,
+    "num_ctx": 8192
+  },
+  "equal_token_budget": 700,
+  "systems": ["tfidf_lr", "zero_shot", "rag_single", "rag_equal_token", "debate",
+              "abl_no_challenge", "abl_no_debate", "abl_no_citation"]
+}

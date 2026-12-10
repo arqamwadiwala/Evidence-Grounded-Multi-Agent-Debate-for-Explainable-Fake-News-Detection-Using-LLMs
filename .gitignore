@@ -1,0 +1,9 @@
+data/
+work/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+report/~$*
+*.part

@@ -524,7 +524,10 @@ def build(summary, meta, out):
            "hundred claims, so differences of one or two points sit inside the confidence "
            "intervals. We used one open model; a stronger model might gain more, or less, "
            "from debate. FEVER claims are short, single-hop and written from Wikipedia, "
-           "which is far from the messy claims seen in real news.")
+           "which is far from the messy claims seen in real news. "
+           + ("Finally, the evidence audit was done by an AI assistant rather than by people; "
+              "a human audit would be a stronger check." if (R.S or {}).get("audit", {}) and
+              R.S["audit"].get("annotator") == "ai" else ""))
 
     # ---------------- VII. Ethics
     R.h1("Ethical Considerations")
@@ -643,7 +646,17 @@ def evidence_text(R):
         t += ("The judge never used the abstain option, so abstention could not be evaluated "
               "beyond noting that the separate flag went unused. ")
     a = R.S.get("audit")
-    if a:
+    if a and a.get("annotator") == "ai":
+        t += (f"To check the citations beyond these automatic counts, {a['n']} randomly chosen "
+              f"debate verdicts with citations were audited by an AI assistant (Claude) that took "
+              f"no part in the pipeline, reading only the claim, the verdict and the cited "
+              f"sentences. In {a['faithful_n']} of {a['n']} cases every cited sentence said what "
+              f"the verdict needed, and in {a['sufficient_n']} the cited sentences were enough on "
+              f"their own. In {a['polarity_n']} cases the verdict contradicted its own evidence, "
+              f"for example SUPPORTS for a claim that Jonah Hill did not star in 21 Jump Street "
+              f"while citing the sentence that he did. The most common gap was a claim with an "
+              f"extra detail (a date, or the word 'all') that no cited sentence covered.")
+    elif a:
         t += (f"In a manual audit of {a['n']} debate verdicts with citations, {pct(a['faithful'])} "
               f"of the cited passages said what the verdict needed and {pct(a['sufficient'])} "
               f"were sufficient on their own.")
@@ -727,10 +740,20 @@ def main():
     ap.add_argument("--summary", default="results/summary_test.json")
     ap.add_argument("--meta", default=os.path.join(HERE, "meta.json"))
     ap.add_argument("--out", default=os.path.join(HERE, "Project_Report.docx"))
+    ap.add_argument("--ai-audit", default="results/audit_sheet_REFERENCE_by_Claude.csv",
+                    help="audit sheet filled by an AI assistant; used only if no human audit exists")
     a = ap.parse_args()
     os.makedirs(FIG_DIR, exist_ok=True)
     fig_pipeline(os.path.join(FIG_DIR, "fig_pipeline.png"))
     summary = json.load(open(a.summary)) if os.path.exists(a.summary) else None
+    if summary is not None and not summary.get("audit") and os.path.exists(a.ai_audit):
+        import csv
+        rows = list(csv.DictReader(open(a.ai_audit, encoding="utf-8")))
+        fa = sum(int(r["faithful(1/0)"]) for r in rows)
+        su = sum(int(r["sufficient(1/0)"]) for r in rows)
+        pol = sum("verdict should be" in r["notes"] for r in rows)
+        summary["audit"] = {"annotator": "ai", "n": len(rows), "faithful_n": fa,
+                            "sufficient_n": su, "polarity_n": pol}
     if summary is None:
         print(f"[report] {a.summary} not found: building draft with pending results")
     meta = json.load(open(a.meta))

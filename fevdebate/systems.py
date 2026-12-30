@@ -1,6 +1,7 @@
 """All compared systems. Each returns a prediction dict with the same fields."""
 import json
 import re
+import time
 
 import numpy as np
 from sklearn.feature_extraction.text import TfidfVectorizer
@@ -96,11 +97,17 @@ def cited_ids(items, ev):
 
 
 class Tracker:
-    def __init__(self, llm):
+    def __init__(self, llm, on_step=None):
         self.llm, self.calls = llm, []
+        self.on_step = on_step
 
     def __call__(self, messages, max_tokens, json_mode=False, role=""):
+        if self.on_step is not None:
+            self.on_step(role)
+        start = time.monotonic()
         r = self.llm.chat(messages, max_tokens=max_tokens, json_mode=json_mode)
+        if self.on_step is not None:
+            self.on_step(role, elapsed=time.monotonic() - start, cached=r.get("cached", False))
         self.calls.append({"role": role, **{k: r[k] for k in
                            ("prompt_tokens", "completion_tokens", "latency")}})
         return r["text"]
@@ -211,8 +218,8 @@ class Debate:
         self.llm, self.cfg, self.name = llm, cfg, name
         self.challenge, self.debate, self.cite = challenge, debate, cite
 
-    def predict(self, ex, ev):
-        t = Tracker(self.llm)
+    def predict(self, ex, ev, *, on_step=None):
+        t = Tracker(self.llm, on_step)
         claim = ex["claim"]
         a = parse_json(t(P.analyzer(claim), 150, True, "analyzer"))
         props = [str(p) for p in a.get("propositions", []) if str(p).strip()][:4] or [claim]

@@ -6,22 +6,27 @@ Latency and token counts from the original call are stored with the response.
 """
 import hashlib
 import json
+import logging
 import os
 import sqlite3
 import threading
 import time
+from urllib.parse import urlsplit
 
 import requests
+
+logger = logging.getLogger(__name__)
 
 
 class LLM:
     def __init__(self, backend="ollama", model="llama3.1:8b", base_url=None,
                  temperature=0.0, seed=42, num_ctx=8192, cache_path="cache/llm.sqlite",
-                 timeout=600):
+                 timeout=600, timeout_retries=0):
         self.backend, self.model = backend, model
         self.base_url = base_url or ("http://localhost:11434" if backend == "ollama"
                                      else "https://api.openai.com/v1")
         self.temperature, self.seed, self.num_ctx, self.timeout = temperature, seed, num_ctx, timeout
+        self.timeout_retries = timeout_retries
         os.makedirs(os.path.dirname(cache_path) or ".", exist_ok=True)
         self.db = sqlite3.connect(cache_path, check_same_thread=False)
         self.db.execute("CREATE TABLE IF NOT EXISTS c (k TEXT PRIMARY KEY, v TEXT)")
@@ -31,6 +36,16 @@ class LLM:
         blob = json.dumps([self.backend, self.model, self.temperature, self.seed,
                            max_tokens, json_mode, messages], sort_keys=True)
         return hashlib.sha256(blob.encode()).hexdigest()
+
+    def _post(self, path, **kwargs):
+        for attempt in range(self.timeout_retries + 1):
+            try:
+                return requests.post(f"{self.base_url}{path}", timeout=self.timeout, **kwargs)
+            except requests.exceptions.Timeout:
+                if attempt == self.timeout_retries:
+                    raise
+                logger.warning("[debate] %s request timed out after %ss, retrying (%s/%s)",
+                               self.model, self.timeout, attempt + 1, self.timeout_retries)
 
     def chat(self, messages, max_tokens=400, json_mode=False):
         """Returns {"text", "prompt_tokens", "completion_tokens", "latency", "cached"}."""
@@ -48,7 +63,7 @@ class LLM:
                                 "num_ctx": self.num_ctx, "num_predict": max_tokens}}
             if json_mode:
                 body["format"] = "json"
-            r = requests.post(f"{self.base_url}/api/chat", json=body, timeout=self.timeout)
+            r = self._post("/api/chat", json=body)
             r.raise_for_status()
             d = r.json()
             out = {"text": d["message"]["content"],
@@ -56,12 +71,13 @@ class LLM:
                    "completion_tokens": d.get("eval_count", 0)}
         else:
             body = {"model": self.model, "messages": messages, "temperature": self.temperature,
-                    "seed": self.seed, "max_tokens": max_tokens}
+                    "max_tokens": max_tokens}
+            if urlsplit(self.base_url).hostname != "generativelanguage.googleapis.com":
+                body["seed"] = self.seed
             if json_mode:
                 body["response_format"] = {"type": "json_object"}
             headers = {"Authorization": f"Bearer {os.environ.get('OPENAI_API_KEY', '')}"}
-            r = requests.post(f"{self.base_url}/chat/completions", json=body,
-                              headers=headers, timeout=self.timeout)
+            r = self._post("/chat/completions", json=body, headers=headers)
             r.raise_for_status()
             d = r.json()
             u = d.get("usage", {})

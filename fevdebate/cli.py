@@ -41,7 +41,8 @@ def make_llm(cfg):
     l = cfg["llm"]
     return LLM(backend=l["backend"], model=l["model"], base_url=l.get("base_url"),
                temperature=l.get("temperature", 0.0), seed=l.get("seed", 42),
-               num_ctx=l.get("num_ctx", 8192), cache_path=p(cfg, "cache", "llm.sqlite"))
+               num_ctx=l.get("num_ctx", 8192), cache_path=p(cfg, "cache", "llm.sqlite"),
+               timeout=l.get("timeout", 600), timeout_retries=l.get("timeout_retries", 0))
 
 
 def cmd_download(cfg, a):

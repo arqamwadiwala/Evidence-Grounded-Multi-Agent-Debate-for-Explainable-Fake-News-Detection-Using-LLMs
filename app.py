@@ -1,15 +1,23 @@
 """Small Streamlit demo: type a claim, see the evidence, the debate and the verdict.
 
     streamlit run app.py
-Needs `python -m fevdebate.cli index` to have been run first and Ollama running.
+Needs a retrieval index and the model backend configured in configs/default.json.
 """
 import json
 
 import streamlit as st
+from requests.exceptions import HTTPError, RequestException, Timeout
 
 from fevdebate.cli import make_llm, p
 from fevdebate.retrieval import Retriever
 from fevdebate.systems import build_systems
+
+STAGES = {
+    "analyzer": "Analyzing claim",
+    "support": "Building support case",
+    "challenge": "Checking counterarguments",
+    "judge": "Writing verdict",
+}
 
 cfg = json.load(open("configs/default.json"))
 st.set_page_config(page_title="Evidence-grounded debate", layout="wide")
@@ -25,9 +33,39 @@ def load():
 retriever, debate = load()
 claim = st.text_input("Claim", "Nikolaj Coster-Waldau worked with the Fox Broadcasting Company.")
 if st.button("Check claim") and claim.strip():
+    status = st.status("Retrieving evidence…", expanded=True)
     ev = retriever.retrieve(claim, cfg["retrieval"]["k"])
-    with st.spinner("Agents are debating..."):
-        out = debate.predict({"claim": claim}, ev)
+    model = cfg["llm"]["model"]
+
+    def show_step(role, *, elapsed=None, cached=False):
+        stage = STAGES[role]
+        if elapsed is None:
+            status.update(label=f"{stage}… · {model}")
+            print(f"[debate] {stage} started ({model})", flush=True)
+        else:
+            detail = "cached" if cached else f"{elapsed:.1f}s"
+            message = f"{stage} finished ({detail})"
+            status.write(message)
+            print(f"[debate] {message}", flush=True)
+
+    try:
+        out = debate.predict({"claim": claim}, ev, on_step=show_step)
+    except RequestException as exc:
+        if isinstance(exc, Timeout):
+            message = "The model request timed out. Click Check claim to retry."
+        elif isinstance(exc, HTTPError) and exc.response is not None:
+            code = exc.response.status_code
+            message = f"The model rejected the request (HTTP {code})."
+            if code == 429:
+                message += " The API rate limit or quota was reached."
+        else:
+            message = "The connection to the model failed. Click Check claim to retry."
+        print(f"[debate] {message}", flush=True)
+        status.update(state="error")
+        status.error(message)
+        st.stop()
+
+    status.update(label=f"Debate complete · {model}", state="complete", expanded=False)
     left, right = st.columns([1, 1])
     with left:
         st.subheader("Evidence")

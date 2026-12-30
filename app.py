@@ -1,14 +1,14 @@
 """Small Streamlit demo: type a claim, see the evidence, the debate and the verdict.
 
     streamlit run app.py
-Needs a retrieval index and the model backend configured in configs/default.json.
+Pass --api after Streamlit's argument separator to select Gemini.
 """
-import json
+import argparse
 
 import streamlit as st
 from requests.exceptions import HTTPError, RequestException, Timeout
 
-from fevdebate.cli import make_llm, p
+from fevdebate.cli import DEFAULT_CFG, load_cfg, make_llm, p
 from fevdebate.retrieval import Retriever
 from fevdebate.systems import build_systems
 
@@ -19,7 +19,16 @@ STAGES = {
     "judge": "Writing verdict",
 }
 
-cfg = json.load(open("configs/default.json"))
+parser = argparse.ArgumentParser(description="Run the claim verification demo.")
+parser.add_argument("--api", action="store_true", help="Use Gemini with OPENAI_API_KEY")
+parser.add_argument("--wiki-2026", action="store_true", help="Use the 2026 Wikipedia index")
+args = parser.parse_args()
+
+cfg = load_cfg(DEFAULT_CFG)
+if args.api:
+    cfg["llm"].update(load_cfg("configs/gemini.json"))
+if args.wiki_2026:
+    cfg["work_dir"] = p(cfg, "wiki-2026")
 st.set_page_config(page_title="Evidence-grounded debate", layout="wide")
 st.title("Evidence-grounded multi-agent fact checking")
 st.caption("Research prototype. Verdicts come only from a fixed Wikipedia sample and can be wrong.")

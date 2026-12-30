@@ -1,0 +1,7 @@
+{
+  "backend": "openai",
+  "model": "gemini-3.1-flash-lite",
+  "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+  "timeout": 25,
+  "timeout_retries": 1
+}

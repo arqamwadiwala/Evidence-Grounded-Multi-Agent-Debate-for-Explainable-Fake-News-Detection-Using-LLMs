@@ -75,10 +75,23 @@ requests (`workers` in the config). On a laptop GPU set `workers` to 2-4.
 
 ## Demo
 
+The Streamlit app defaults to Llama 3.1 8B through Ollama. Install the model and build the FEVER index before launching.
+
 ```bash
 python -m fevdebate.cli demo "Nikolaj Coster-Waldau worked with the Fox Broadcasting Company."
-streamlit run app.py
+python -m streamlit run app.py
 ```
+
+To use Gemini, enter a Gemini API key when prompted and launch with `--api`.
+
+```bash
+read -rsp 'Gemini API key: ' OPENAI_API_KEY
+export OPENAI_API_KEY
+printf '\n'
+python -m streamlit run app.py -- --api
+```
+
+To use the 2026 snapshot, build `work/wiki-2026/retriever.pkl` with `python -m fevdebate.wiki_snapshot` from downloaded English Wikipedia Parquet files. That command requires `pyarrow`. Select the index with `python -m streamlit run app.py -- --wiki-2026`. Add `--api` after `--wiki-2026` to use Gemini with that index.
 
 ## Metrics
 
